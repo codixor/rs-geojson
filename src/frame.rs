@@ -1,6 +1,6 @@
-use crate::{Error, MAX_BYTES, bounded};
+use crate::{Error, MAX_BYTES};
 use lz4_flex::frame::{FrameDecoder, FrameEncoder, FrameInfo};
-use std::io::Write;
+use std::io::{Read, Write};
 
 // FrameDecoder may treat EOF between blocks as a clean read. Require exactly
 // one complete frame, including its end marker and any declared checksum.
@@ -49,10 +49,29 @@ fn layout(mut s: &[u8]) -> Result<(), Error> {
 }
 pub(super) fn decode(input: &[u8]) -> Result<Vec<u8>, Error> {
     layout(input)?;
-    bounded(FrameDecoder::new(input), MAX_BYTES).map_err(|e| match e {
-        Error::Io(_) => Error::Compression,
-        other => other,
-    })
+    let mut decoder = FrameDecoder::new(input);
+    let mut output = Vec::new();
+    let mut buf = [0; 8192];
+    loop {
+        let before = decoder.get_ref().len();
+        let n = decoder.read(&mut buf).map_err(|_| Error::Compression)?;
+        if n == 0 {
+            // An empty data block also produces a zero-length read. Only
+            // finish after consuming the end marker and optional checksum.
+            let left = decoder.get_ref().len();
+            if left == 0 {
+                return Ok(output);
+            }
+            if left >= before {
+                return Err(Error::Compression);
+            }
+            continue;
+        }
+        if n > MAX_BYTES - output.len() {
+            return Err(Error::Limit);
+        }
+        output.extend_from_slice(&buf[..n]);
+    }
 }
 pub(super) fn encode(bytes: &[u8], out: impl Write) -> Result<(), Error> {
     let info = FrameInfo::new()

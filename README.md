@@ -50,11 +50,13 @@ assert_eq!(plain, input);
 # Ok::<(), rs_geojson::Error>(())
 ```
 
-The reader detects a single standard LZ4 frame by its magic bytes. The writer includes content length and checksum. Raw blocks, dictionaries, concatenated frames and trailing bytes are unsupported. A compressed GeoJSON document retains attributes and whitespace. An application needing indexed country lookup can convert polygons separately to a [rs-boundaries](https://github.com/codixor/rs-boundaries) pack.
+The reader detects a single standard LZ4 frame by its magic bytes. The writer includes content length and checksum. Raw blocks, dictionaries, concatenated frames and trailing bytes are unsupported. Empty data blocks are allowed anywhere before the end marker. A compressed GeoJSON document retains attributes and whitespace. An application needing indexed country lookup can convert polygons separately to a [rs-boundaries](https://github.com/codixor/rs-boundaries) pack.
 
 ## Validation and limits
 
 The reader implements a strict subset of [RFC 7946](https://www.rfc-editor.org/rfc/rfc7946). It accepts all seven geometry types, nested geometry collections, features and feature collections. Features require geometry and properties, either of which may be null. Empty collections are valid. Other coordinate arrays must contain positions. Positions use WGS84 longitude then latitude, with optional altitude. Both ring orientations are accepted.
+
+A bounding box uses four ordinates for 2D positions and six if any descendant position has altitude. Null geometries and empty collections contribute no dimensions. Either box length is accepted when there are no positions. Coordinates are compared as binary64 values.
 
 Validation checks finite coordinate ranges, line and ring lengths, ring closure, bounding box shape, object structure and duplicate keys. Callers remain responsible for topology, winding, bounding box containment, antimeridian splitting and coordinate provenance. No reprojection is performed. The typed view is read-only. Output reproduces the original document.
 

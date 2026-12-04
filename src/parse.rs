@@ -44,7 +44,7 @@ fn tuple(v: Value<'_, '_>, max: usize) -> Result<Vec<f64>> {
         .ok_or(Invalid("expected an array of ordinates"))?;
     values.take(max + 1).map(number).collect()
 }
-fn position(v: Value<'_, '_>) -> Result<Position> {
+fn position(v: Value<'_, '_>, dimensions: &mut usize) -> Result<Position> {
     let p = tuple(v, 3)?;
     if !(2..=3).contains(&p.len())
         || !(-180.0..=180.0).contains(&p[0])
@@ -54,18 +54,27 @@ fn position(v: Value<'_, '_>) -> Result<Position> {
             "expected longitude, latitude and optional altitude",
         ));
     }
+    *dimensions = (*dimensions).max(p.len());
     Ok(Position {
         longitude: p[0],
         latitude: p[1],
         altitude: p.get(2).copied(),
     })
 }
-fn bbox(v: Value<'_, '_>) -> Result<()> {
-    let b = tuple(v, 6)?;
+// Zero means the object contains no positions. Collections propagate the
+// largest observed dimension, including through children without a bbox.
+fn bbox(v: Value<'_, '_>, dimensions: usize) -> Result<()> {
+    let Some(bounds) = v.get("bbox") else {
+        return Ok(());
+    };
+    let b = tuple(bounds, 6)?;
     if !matches!(b.len(), 4 | 6) {
         return Err(Invalid("expected a four or six ordinate bbox"));
     }
     let n = b.len() / 2;
+    if dimensions != 0 && dimensions != n {
+        return Err(Invalid("bbox dimensions must match positions"));
+    }
     // West may exceed east when the box crosses the antimeridian.
     if ![b[0], b[n]].iter().all(|x| (-180.0..=180.0).contains(x))
         || !(-90.0..=b[n + 1]).contains(&b[1])
@@ -77,9 +86,6 @@ fn bbox(v: Value<'_, '_>) -> Result<()> {
     Ok(())
 }
 fn kind<'a>(v: Value<'_, 'a>, allowed: &[&str]) -> Result<Cow<'a, str>> {
-    if let Some(b) = v.get("bbox") {
-        bbox(b)?
-    }
     for key in [
         "coordinates",
         "geometries",
@@ -98,7 +104,7 @@ fn kind<'a>(v: Value<'_, 'a>, allowed: &[&str]) -> Result<Cow<'a, str>> {
 fn array<'d, 'a, T>(
     v: Value<'d, 'a>,
     min: usize,
-    parse: impl Fn(Value<'d, 'a>) -> Result<T>,
+    parse: impl FnMut(Value<'d, 'a>) -> Result<T>,
 ) -> Result<Vec<T>> {
     let items = v
         .elements()
@@ -110,41 +116,46 @@ fn array<'d, 'a, T>(
     }
     Ok(items)
 }
-fn line(v: Value<'_, '_>) -> Result<Vec<Position>> {
-    array(v, 2, position)
+fn line(v: Value<'_, '_>, dimensions: &mut usize) -> Result<Vec<Position>> {
+    array(v, 2, |p| position(p, dimensions))
 }
-fn ring(v: Value<'_, '_>) -> Result<Vec<Position>> {
-    let points = array(v, 4, position)?;
+fn ring(v: Value<'_, '_>, dimensions: &mut usize) -> Result<Vec<Position>> {
+    let points = array(v, 4, |p| position(p, dimensions))?;
     if points.first() != points.last() {
         return Err(Invalid("polygon ring must be closed"));
     }
     Ok(points)
 }
-fn polygon(v: Value<'_, '_>) -> Result<Polygon> {
-    array(v, 1, ring)
+fn polygon(v: Value<'_, '_>, dimensions: &mut usize) -> Result<Polygon> {
+    array(v, 1, |r| ring(r, dimensions))
 }
-fn geometry(v: Value<'_, '_>) -> Result<Geometry> {
-    if field(v, "type")?.as_str().as_deref() == Some("GeometryCollection") {
+fn geometry(v: Value<'_, '_>, parent: &mut usize) -> Result<Geometry> {
+    let mut dimensions = 0;
+    let g = if field(v, "type")?.as_str().as_deref() == Some("GeometryCollection") {
         kind(v, &["geometries"])?;
-        return Ok(Geometry::GeometryCollection(array(
-            field(v, "geometries")?,
-            0,
-            geometry,
-        )?));
-    }
-    let name = kind(v, &["coordinates"])?;
-    let c = field(v, "coordinates")?;
-    Ok(match name.as_ref() {
-        "Point" => Geometry::Point(position(c)?),
-        "MultiPoint" => Geometry::MultiPoint(array(c, 1, position)?),
-        "LineString" => Geometry::LineString(line(c)?),
-        "MultiLineString" => Geometry::MultiLineString(array(c, 1, line)?),
-        "Polygon" => Geometry::Polygon(polygon(c)?),
-        "MultiPolygon" => Geometry::MultiPolygon(array(c, 1, polygon)?),
-        _ => return Err(Invalid("unsupported geometry type")),
-    })
+        Geometry::GeometryCollection(array(field(v, "geometries")?, 0, |child| {
+            geometry(child, &mut dimensions)
+        })?)
+    } else {
+        let name = kind(v, &["coordinates"])?;
+        let c = field(v, "coordinates")?;
+        match name.as_ref() {
+            "Point" => Geometry::Point(position(c, &mut dimensions)?),
+            "MultiPoint" => Geometry::MultiPoint(array(c, 1, |p| position(p, &mut dimensions))?),
+            "LineString" => Geometry::LineString(line(c, &mut dimensions)?),
+            "MultiLineString" => {
+                Geometry::MultiLineString(array(c, 1, |p| line(p, &mut dimensions))?)
+            }
+            "Polygon" => Geometry::Polygon(polygon(c, &mut dimensions)?),
+            "MultiPolygon" => Geometry::MultiPolygon(array(c, 1, |p| polygon(p, &mut dimensions))?),
+            _ => return Err(Invalid("unsupported geometry type")),
+        }
+    };
+    bbox(v, dimensions)?;
+    *parent = (*parent).max(dimensions);
+    Ok(g)
 }
-fn feature(v: Value<'_, '_>) -> Result<Feature> {
+fn feature(v: Value<'_, '_>, parent: &mut usize) -> Result<Feature> {
     if kind(v, &["geometry", "properties"])? != "Feature" {
         return Err(Invalid("expected a Feature"));
     }
@@ -164,11 +175,14 @@ fn feature(v: Value<'_, '_>) -> Result<Feature> {
         _ => return Err(Invalid("expected properties object or null")),
     };
     let g = field(v, "geometry")?;
+    let mut dimensions = 0;
     let geometry = if g.is_null() {
         None
     } else {
-        Some(geometry(g)?)
+        Some(geometry(g, &mut dimensions)?)
     };
+    bbox(v, dimensions)?;
+    *parent = (*parent).max(dimensions);
     Ok(Feature {
         id,
         geometry,
@@ -177,16 +191,17 @@ fn feature(v: Value<'_, '_>) -> Result<Feature> {
 }
 pub(super) fn object(v: Value<'_, '_>) -> Result<Object> {
     unique(v)?;
+    let mut dimensions = 0;
     match field(v, "type")?.as_str().as_deref() {
         Some("FeatureCollection") => {
             kind(v, &["features"])?;
-            Ok(Object::FeatureCollection(array(
-                field(v, "features")?,
-                0,
-                feature,
-            )?))
+            let features = array(field(v, "features")?, 0, |child| {
+                feature(child, &mut dimensions)
+            })?;
+            bbox(v, dimensions)?;
+            Ok(Object::FeatureCollection(features))
         }
-        Some("Feature") => Ok(Object::Feature(feature(v)?)),
-        _ => Ok(Object::Geometry(geometry(v)?)),
+        Some("Feature") => Ok(Object::Feature(feature(v, &mut dimensions)?)),
+        _ => Ok(Object::Geometry(geometry(v, &mut dimensions)?)),
     }
 }

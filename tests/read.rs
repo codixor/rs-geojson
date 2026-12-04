@@ -2,7 +2,7 @@
 use rs_geojson::{Error, GeoJson, Geometry, Id, MAX_BYTES, Object};
 use std::io::{self, Read};
 const SAMPLE: &[u8] = br#" {
- "type":"FeatureCollection","bbox":[170,-10,-170,20],"foreign":true,
+ "type":"FeatureCollection","bbox":[170,-10,0,-170,20,30],"foreign":true,
  "features":[{"type":"Feature","id":900719925474099312345,
  "properties":{"name":"A\u0020B","extra":{"a":[1,2]}},
  "geometry":{"type":"Point","coordinates":[179,-1,20]}},
