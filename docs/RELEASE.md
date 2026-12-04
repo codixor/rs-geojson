@@ -1,7 +1,9 @@
-## rs-geojson 0.1.0
+## rs-geojson 0.1.1
 
-Read all seven GeoJSON geometry types, features and feature collections using rs-json 0.6. Inspect typed coordinates and feature properties while preserving the original document for lossless output.
+- Read complete LZ4 frames even when an empty data block precedes more JSON, trailing whitespace or the checksum. Preserve the original bytes and validate the entire document.
+- Check bounding-box dimensions against positions in geometries, features and nested collections. A box needs six ordinates when any position includes altitude. Empty collections and null geometries contribute no dimensions.
+- Test byte preservation against 32 independent liblz4 fixtures and exercise empty blocks in the round-trip fuzz target.
 
-Enable `lz4` to read and write standard LZ4 frames. Plain JSON is the default. The reader buffers up to 16 MiB of decoded JSON and validates structure. Polygon topology and geographic lookup belong to downstream tools.
+Documents with mismatched bounding-box dimensions now return an error. The public API and default features are unchanged. Rust 1.100 is required.
 
-Rust 1.100 is required. The crate forbids first-party unsafe code.
+[Crate](https://crates.io/crates/rs-geojson/0.1.1) · [API](https://docs.rs/rs-geojson/0.1.1/rs_geojson/) · [Changes](https://github.com/codixor/rs-geojson/compare/v0.1.0...v0.1.1)

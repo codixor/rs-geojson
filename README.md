@@ -6,9 +6,9 @@ Read GeoJSON with [rs-json](https://crates.io/crates/rs-json), inspect typed geo
 
 ```toml
 [dependencies]
-rs-geojson = "0.1"
+rs-geojson = "0.1.1"
 # For .geojson.lz4 input and output, use the following instead.
-# rs-geojson = { version = "0.1", features = ["lz4"] }
+# rs-geojson = { version = "0.1.1", features = ["lz4"] }
 ```
 
 ## Read a feature

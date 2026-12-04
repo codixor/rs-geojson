@@ -43,7 +43,7 @@ checksum = "21b298a077223c19e5e24bb8389966c8a8a593415e3cc73fbcd9756ac745637a"
 
 [[package]]
 name = "rs-geojson"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "lz4_flex",
  "rs-json",
