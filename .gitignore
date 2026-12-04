@@ -1,0 +1,8 @@
+/target/
+/.worktrees/
+/fuzz/target/
+/fuzz/artifacts/
+/fuzz/corpus/
+*.bin
+*.ser
+*.profraw

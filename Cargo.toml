@@ -1,0 +1,29 @@
+[package]
+name = "rs-geojson"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+description = "Validated GeoJSON geometry and feature readers with lossless JSON output and optional LZ4 frames"
+repository = "https://github.com/codixor/rs-geojson"
+license = "MIT OR Apache-2.0"
+keywords = ["geojson", "gis", "geometry", "json", "lz4"]
+categories = ["encoding", "parser-implementations", "science::geo"]
+include = ["src/**", "tests/**", "benches/**", "Cargo.*", "README.md", "LICENSE-*"]
+
+[package.metadata.docs.rs]
+all-features = true
+
+[features]
+default = []
+lz4 = ["dep:lz4_flex"]
+
+[dependencies]
+rs-json = { version = "0.6", default-features = false, features = ["std"] }
+lz4_flex = { version = "0.14.2", optional = true, default-features = false, features = ["std", "frame", "safe-encode", "safe-decode", "checked-decode"] }
+
+[[bench]]
+name = "read"
+harness = false
+
+[lints.rust]
+unsafe_code = "forbid"
