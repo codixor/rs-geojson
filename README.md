@@ -72,6 +72,6 @@ cargo deny check
 cargo bench --locked --all-features --bench read
 ```
 
-CI checks Windows, Linux and macOS, cross-compiles the library for Android, iOS and WebAssembly, checks both dependency graphs and exercises the reader and round trips with AddressSanitizer on nightly. Main runs checks. Matching version tags publish after checks pass.
+CI uses Rust 1.100 on Linux, checks both dependency graphs and exercises the reader and round trips with AddressSanitizer on nightly. Main runs checks. Matching version tags publish after checks pass.
 
 Dual licensed under MIT or Apache-2.0.

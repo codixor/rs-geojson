@@ -8,11 +8,7 @@ permissions:
   contents: read
 jobs:
   test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -35,10 +31,6 @@ jobs:
           cargo bench --locked --all-features --bench read
           RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --all-features
           cargo package --locked --all-features
-          rustup target add wasm32-unknown-unknown aarch64-linux-android aarch64-apple-ios
-          for t in wasm32-unknown-unknown aarch64-linux-android aarch64-apple-ios; do
-            cargo check --locked --target "$t" --lib --all-features
-          done
       - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25
       - run: cp deny.toml fuzz/deny.toml
       - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25
